@@ -15,6 +15,7 @@ use crate::compiler::CompileTarget;
 use crate::compiler::RustdocFingerprint;
 use crate::compiler::apply_env_config;
 use crate::compiler::{CompileKind, Unit, UnitHash};
+use crate::util::rustc::grant_tools;
 use crate::util::{CargoResult, GlobalContext};
 use crate::workspace::Package;
 
@@ -99,6 +100,15 @@ pub struct Compilation<'gctx> {
     /// Output directories for rust dependencies.
     /// May be for the host or for a specific target.
     pub deps_output: HashMap<CompileKind, BTreeSet<PathBuf>>,
+
+    /// Where the tests of each host or target put temporary files.
+    pub tmp: HashMap<CompileKind, PathBuf>,
+
+    /// The root of the workspace and the directories it is built in.
+    workspace: PathBuf,
+    build_dirs: [PathBuf; 2],
+    rustc: PathBuf,
+    jobs: u32,
 
     /// The path to libstd for each target
     sysroot_target_libdir: HashMap<CompileKind, PathBuf>,
@@ -193,6 +203,11 @@ impl<'gctx> Compilation<'gctx> {
             native_dirs: BTreeSet::new(),
             root_output: HashMap::default(),
             deps_output: HashMap::default(),
+            tmp: HashMap::default(),
+            workspace: bcx.ws.root().to_path_buf(),
+            build_dirs: [bcx.ws.target_dir(), bcx.ws.build_dir()].map(|d| d.into_path_unlocked()),
+            rustc: bcx.rustc().path.clone(),
+            jobs: bcx.jobs(),
             sysroot_target_libdir,
             tests: Vec::new(),
             binaries: Vec::new(),
@@ -359,6 +374,48 @@ impl<'gctx> Compilation<'gctx> {
         Ok(builder)
     }
 
+    /// Gives `cmd` what everything run for `pkg` reads: the sources it
+    /// belongs to, what is built already, and the tools. What it changes is
+    /// for the caller to give. A test or program of the user's also starts
+    /// what was built and has a directory for temporary files.
+    fn grant_dirs(
+        &self,
+        cmd: &mut ProcessBuilder,
+        pkg: &Package,
+        kind: CompileKind,
+        tool_kind: ToolKind,
+    ) {
+        if !cfg!(target_os = "silica") {
+            return;
+        }
+        let source = pkg.package_id().source_id();
+        let root = pkg.root();
+        let sources = if source.is_path() && root.starts_with(&self.workspace) {
+            &self.workspace
+        } else if source.is_git() {
+            // The whole checkout, which a package in it may refer to.
+            let whole = |dir: &&Path| dir.join(".cargo-ok").is_file();
+            root.ancestors().find(whole).unwrap_or(root)
+        } else {
+            root
+        };
+        cmd.reads(sources);
+        grant_tools(cmd, &self.rustc);
+        if matches!(tool_kind, ToolKind::TargetProcess) {
+            for dir in &self.build_dirs {
+                cmd.runs(dir);
+            }
+            if let Some(tmp) = self.tmp.get(&kind) {
+                cmd.writes(tmp);
+            }
+        } else {
+            for dir in &self.build_dirs {
+                cmd.reads(dir);
+            }
+            cmd.at_once(self.jobs);
+        }
+    }
+
     /// Prepares a new process with an appropriate environment to run against
     /// the artifacts produced by the build process.
     ///
@@ -463,6 +520,7 @@ impl<'gctx> Compilation<'gctx> {
         }
 
         cmd.cwd(pkg.root());
+        self.grant_dirs(&mut cmd, pkg, kind, tool_kind);
 
         apply_env_config(self.gctx, &mut cmd)?;
 

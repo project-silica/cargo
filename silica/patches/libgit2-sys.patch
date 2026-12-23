@@ -1,0 +1,140 @@
+crate libgit2-sys 0.18.7+1.9.6 23c7391e4b9f4ffab1a624223cc1d7385ff9a678f490768add717de7ea2f4d89
+--- a/libgit2/src/libgit2/sysdir.c
++++ b/libgit2/src/libgit2/sysdir.c
+@@ -17,7 +17,9 @@
+ # include "win32/utf-conv.h"
+ #else
+ # include <unistd.h>
+-# include <pwd.h>
++# ifndef __silica__
++#  include <pwd.h>
++# endif
+ #endif
+ 
+ #ifdef GIT_WIN32
+@@ -283,7 +285,7 @@
+ #endif
+ }
+ 
+-#ifndef GIT_WIN32
++#if !defined(GIT_WIN32) && !defined(__silica__)
+ static int get_passwd_home(git_str *out, uid_t uid)
+ {
+ 	struct passwd pwd, *pwdptr;
+@@ -332,6 +334,16 @@
+ 	};
+ 
+ 	return find_win32_dirs(out, global_tmpls);
++#elif defined(__silica__)
++	/* The environment is all that says where a program's user keeps files. */
++	int error = git__getenv(out, "HOME");
++
++	if (error == GIT_ENOTFOUND) {
++		git_error_clear();
++		error = 0;
++	}
++
++	return error;
+ #else
+ 	int error;
+ 	uid_t uid, euid;
+@@ -389,6 +401,7 @@
+ #else
+ 	git_str env = GIT_STR_INIT;
+ 	int error;
++# ifndef __silica__
+ 	uid_t uid, euid;
+ 
+ 	uid = getuid();
+@@ -398,15 +411,17 @@
+ 	 * In case we are running setuid, only look up passwd
+ 	 * directory of the effective user.
+ 	 */
+-	if (uid == euid) {
++	if (uid != euid) {
++		if ((error = get_passwd_home(&env, euid)) == 0)
++			error = git_str_joinpath(out, env.ptr, ".config/git");
++	} else
++# endif
++	{
+ 		if ((error = git__getenv(&env, "XDG_CONFIG_HOME")) == 0)
+ 			error = git_str_joinpath(out, env.ptr, "git");
+ 
+ 		if (error == GIT_ENOTFOUND && (error = git__getenv(&env, "HOME")) == 0)
+ 			error = git_str_joinpath(out, env.ptr, ".config/git");
+-	} else {
+-		if ((error = get_passwd_home(&env, euid)) == 0)
+-			error = git_str_joinpath(out, env.ptr, ".config/git");
+ 	}
+ 
+ 	if (error == GIT_ENOTFOUND) {
+--- a/libgit2/src/util/fs_path.c
++++ b/libgit2/src/util/fs_path.c
+@@ -1973,6 +1973,36 @@
+ 	return error;
+ }
+ 
++#elif defined(__silica__)
++
++/*
++ * Silica has no users, so a file has no owner. Whoever gave this program
++ * the directory answers for what is in it, as its user.
++ */
++int git_fs_path_owner_is(
++	bool *out,
++	const char *path,
++	git_fs_path_owner_t owner_type)
++{
++	struct stat st;
++
++	if (mock_owner) {
++		*out = ((mock_owner & owner_type) != 0);
++		return 0;
++	}
++
++	if (p_lstat(path, &st) != 0) {
++		if (errno == ENOENT)
++			return GIT_ENOTFOUND;
++
++		git_error_set(GIT_ERROR_OS, "could not stat '%s'", path);
++		return -1;
++	}
++
++	*out = ((owner_type & GIT_FS_PATH_OWNER_CURRENT_USER) != 0);
++	return 0;
++}
++
+ #else
+ 
+ static int sudo_uid_lookup(uid_t *out)
+--- a/libgit2/src/util/rand.c
++++ b/libgit2/src/util/rand.c
+@@ -14,6 +14,10 @@
+ # include <wincrypt.h>
+ #endif
+ 
++#if defined(__silica__)
++# include <sys/random.h>
++#endif
++
+ static uint64_t state[4];
+ static git_mutex state_lock;
+ 
+@@ -71,6 +75,17 @@
+ 	return 0;
+ }
+ 
++#elif defined(__silica__)
++
++GIT_INLINE(int) getseed(uint64_t *seed)
++{
++	if (getentropy(seed, sizeof(uint64_t)) == 0)
++		return 0;
++
++	git_error_set(GIT_ERROR_OS, "could not get a random seed");
++	return -1;
++}
++
+ #else
+ 
+ GIT_INLINE(int) getseed(uint64_t *seed)

@@ -336,7 +336,7 @@ fn is_executable<P: AsRef<Path>>(path: P) -> bool {
         .map(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
         .unwrap_or(false)
 }
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "silica"))]
 fn is_executable<P: AsRef<Path>>(path: P) -> bool {
     path.as_ref().is_file()
 }

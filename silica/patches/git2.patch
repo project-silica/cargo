@@ -1,0 +1,29 @@
+crate git2 0.21.0 ddddbf932745a6be37109b6112d3ee09696106f848449069d3a57bba937ab82e
+--- a/src/util.rs
++++ b/src/util.rs
+@@ -96,8 +96,11 @@
+     Ok((cstrs, ptrs, raw))
+ }
+ 
+-#[cfg(unix)]
++#[cfg(any(unix, target_os = "silica"))]
+ pub fn bytes2path(b: &[u8]) -> &Path {
++    #[cfg(target_os = "silica")]
++    use std::os::silica::prelude::*;
++    #[cfg(unix)]
+     use std::os::unix::prelude::*;
+     Path::new(OsStr::from_bytes(b))
+ }
+@@ -161,8 +164,11 @@
+ }
+ 
+ impl IntoCString for OsString {
+-    #[cfg(unix)]
++    #[cfg(any(unix, target_os = "silica"))]
+     fn into_c_string(self) -> Result<CString, Error> {
++        #[cfg(target_os = "silica")]
++        use std::os::silica::prelude::*;
++        #[cfg(unix)]
+         use std::os::unix::prelude::*;
+         let s: &OsStr = self.as_ref();
+         Ok(CString::new(s.as_bytes())?)

@@ -40,7 +40,9 @@ pub fn http_handle_and_timeout(gctx: &GlobalContext) -> CargoResult<(Easy, HttpT
 //
 // The custom transport, however, is not as well battle-tested.
 pub fn needs_custom_http_transport(gctx: &GlobalContext) -> CargoResult<bool> {
-    Ok(super::proxy::http_proxy_exists(gctx.http_config()?, gctx)
+    // libgit2 is built without a network of its own.
+    Ok(cfg!(target_os = "silica")
+        || super::proxy::http_proxy_exists(gctx.http_config()?, gctx)
         || *gctx.http_config()? != Default::default()
         || gctx.get_env_os("HTTP_TIMEOUT").is_some())
 }

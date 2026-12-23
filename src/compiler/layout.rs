@@ -509,6 +509,10 @@ impl BuildDirLayout {
     pub fn build_unit(&self, pkg_dir: &str) -> PathBuf {
         self.build().join(pkg_dir)
     }
+    /// Fetch the tmp path.
+    pub fn tmp(&self) -> &Path {
+        &self.tmp
+    }
     /// Create and return the tmp path.
     pub fn prepare_tmp(&self) -> CargoResult<&Path> {
         paths::create_dir_all(&self.tmp)?;

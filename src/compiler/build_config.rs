@@ -53,9 +53,18 @@ pub struct BuildConfig {
 }
 
 fn default_parallelism() -> CargoResult<u32> {
-    Ok(available_parallelism()
+    let processors = available_parallelism()
         .context("failed to determine the amount of parallelism available")?
-        .get() as u32)
+        .get() as u32;
+    // Each job has a fixed share of the memory there, so there are no more
+    // than have enough for a compiler.
+    #[cfg(target_os = "silica")]
+    let processors = {
+        const COMPILER: u64 = 1 << 30;
+        let fit = cargo_util::memory_for_processes() / COMPILER;
+        processors.min(fit.clamp(1, u32::MAX.into()) as u32)
+    };
+    Ok(processors)
 }
 
 impl BuildConfig {

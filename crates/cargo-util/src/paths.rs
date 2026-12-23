@@ -394,8 +394,11 @@ pub fn set_invocation_time(path: &Path) -> Result<FileTime> {
 
 /// Converts a path to UTF-8 bytes.
 pub fn path2bytes(path: &Path) -> Result<&[u8]> {
-    #[cfg(unix)]
+    #[cfg(any(unix, target_os = "silica"))]
     {
+        #[cfg(target_os = "silica")]
+        use std::os::silica::prelude::*;
+        #[cfg(unix)]
         use std::os::unix::prelude::*;
         Ok(path.as_os_str().as_bytes())
     }
@@ -413,8 +416,11 @@ pub fn path2bytes(path: &Path) -> Result<&[u8]> {
 
 /// Converts UTF-8 bytes to a path.
 pub fn bytes2path(bytes: &[u8]) -> Result<PathBuf> {
-    #[cfg(unix)]
+    #[cfg(any(unix, target_os = "silica"))]
     {
+        #[cfg(target_os = "silica")]
+        use std::os::silica::prelude::*;
+        #[cfg(unix)]
         use std::os::unix::prelude::*;
         Ok(PathBuf::from(OsStr::from_bytes(bytes)))
     }
@@ -633,6 +639,11 @@ fn _link_or_copy(src: &Path, dst: &Path) -> Result<()> {
         // is only used for .dSYM directories on macos, but this shouldn't be
         // accidentally relied upon.
         use std::os::windows::fs::symlink_dir as symlink;
+        // Its directories hold files and directories and nothing else.
+        #[cfg(target_os = "silica")]
+        fn symlink(_: &Path, _: &Path) -> io::Result<()> {
+            Err(io::ErrorKind::Unsupported.into())
+        }
 
         let dst_dir = dst.parent().unwrap();
         let src = if src.starts_with(dst_dir) {

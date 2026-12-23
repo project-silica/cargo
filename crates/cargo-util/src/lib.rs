@@ -8,7 +8,7 @@
 
 pub use self::read2::read2;
 pub use du::du;
-pub use process_builder::{ProcessBuilder, Stdio};
+pub use process_builder::{DirAccess, ProcessBuilder, Stdio};
 pub use process_error::{ProcessError, exit_status_to_string, is_simple_exit_code};
 pub use sha256::Sha256;
 
@@ -19,6 +19,23 @@ mod process_error;
 mod read2;
 pub mod registry;
 mod sha256;
+
+/// The bytes of memory there are for all the processes Cargo runs at a time:
+/// three quarters of what was free when this was first asked.
+#[cfg(target_os = "silica")]
+pub fn memory_for_processes() -> u64 {
+    static MEMORY: std::sync::LazyLock<u64> = std::sync::LazyLock::new(|| free_memory() / 4 * 3);
+    *MEMORY
+}
+
+/// The bytes of memory this program has left.
+#[cfg(target_os = "silica")]
+fn free_memory() -> u64 {
+    // SAFETY: neither call takes or keeps memory of the caller's.
+    let (pages, size) =
+        unsafe { (libc::sysconf(libc::_SC_AVPHYS_PAGES), libc::sysconf(libc::_SC_PAGESIZE)) };
+    pages.max(0) as u64 * size.max(0) as u64
+}
 
 /// Whether or not this running in a Continuous Integration environment.
 pub fn is_ci() -> bool {

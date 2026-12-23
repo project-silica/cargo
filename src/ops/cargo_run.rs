@@ -117,7 +117,10 @@ pub fn run(
     // directory of the parent process.
     // Overrides the default working directory of the `ProcessBuilder` returned
     // by `compile.target_process` (the package's root directory)
-    process.args(args).cwd(gctx.cwd());
+    process
+        .args(args)
+        .cwd(gctx.cwd())
+        .writes(gctx.cwd());
 
     if gctx.extra_verbose() {
         process.display_env_vars();

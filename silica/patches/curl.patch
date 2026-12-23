@@ -1,0 +1,67 @@
+crate curl 0.4.50 3a45ee8994e5307cb4c60cfc1c20bf7263ffb771ddc135c9f768a14bcbc15b09
+--- a/src/easy/form.rs
++++ b/src/easy/form.rs
+@@ -332,9 +332,12 @@
+         }
+     }
+ 
+-    #[cfg(unix)]
++    #[cfg(any(unix, target_os = "silica"))]
+     fn path2cstr(&mut self, p: &Path) -> Option<CString> {
+-        use std::os::unix::prelude::*;
++        #[cfg(target_os = "silica")]
++        use std::os::silica::ffi::OsStrExt;
++        #[cfg(unix)]
++        use std::os::unix::ffi::OsStrExt;
+         self.bytes2cstr(p.as_os_str().as_bytes())
+     }
+ 
+--- a/src/easy/handler.rs
++++ b/src/easy/handler.rs
+@@ -285,9 +285,9 @@
+             .ok()
+             .map(cvt);
+ 
+-        #[cfg(unix)]
++        #[cfg(any(unix, target_os = "silica"))]
+         fn cvt(socket: Socket) -> curl_sys::curl_socket_t {
+-            use std::os::unix::prelude::*;
++            use std::os::fd::IntoRawFd;
+             socket.into_raw_fd()
+         }
+ 
+@@ -3384,9 +3384,12 @@
+         self.inner.handle
+     }
+ 
+-    #[cfg(unix)]
++    #[cfg(any(unix, target_os = "silica"))]
+     fn setopt_path(&mut self, opt: curl_sys::CURLoption, val: &Path) -> Result<(), Error> {
+-        use std::os::unix::prelude::*;
++        #[cfg(target_os = "silica")]
++        use std::os::silica::ffi::OsStrExt;
++        #[cfg(unix)]
++        use std::os::unix::ffi::OsStrExt;
+         let s = CString::new(val.as_os_str().as_bytes())?;
+         self.setopt_str(opt, &s)
+     }
+--- a/src/multi.rs
++++ b/src/multi.rs
+@@ -8,7 +8,7 @@
+ 
+ use libc::{c_char, c_int, c_long, c_short, c_void};
+ 
+-#[cfg(unix)]
++#[cfg(any(unix, target_os = "silica"))]
+ use libc::{pollfd, POLLIN, POLLOUT, POLLPRI};
+ 
+ use crate::easy::{Easy, Easy2, List};
+@@ -1320,7 +1320,7 @@
+     }
+ }
+ 
+-#[cfg(unix)]
++#[cfg(any(unix, target_os = "silica"))]
+ impl From<pollfd> for WaitFd {
+     fn from(pfd: pollfd) -> WaitFd {
+         let mut events = 0;

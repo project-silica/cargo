@@ -1,0 +1,25 @@
+crate gix-config-value 0.18.1 ed42168329552f6c2e5df09665c104199d45d84bedb53683738a49b57fe1baab
+--- a/src/path.rs
++++ b/src/path.rs
+@@ -50,11 +50,12 @@
+     /// Obtain the home directory for the given user `name` or return `None` if the user wasn't found
+     /// or any other error occurred.
+     /// It can be used as `home_for_user` parameter in [`Path::interpolate()`][crate::Path::interpolate()].
+-    #[cfg_attr(windows, allow(unused_variables))]
++    #[cfg_attr(any(windows, target_os = "silica"), allow(unused_variables))]
+     #[cfg_attr(all(target_family = "wasm", not(target_os = "emscripten")), allow(unused_variables))]
+     pub fn home_for_user(name: &str) -> Option<PathBuf> {
+         #[cfg(not(any(
+             target_os = "android",
++            target_os = "silica",
+             target_os = "windows",
+             all(target_family = "wasm", not(target_os = "emscripten"))
+         )))]
+@@ -77,6 +78,7 @@
+         }
+         #[cfg(any(
+             target_os = "android",
++            target_os = "silica",
+             target_os = "windows",
+             all(target_family = "wasm", not(target_os = "emscripten"))
+         ))]

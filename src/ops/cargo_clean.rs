@@ -769,6 +769,12 @@ impl FileId {
         Some((FileId((meta.dev(), meta.ino())), meta.nlink() as u64))
     }
 
+    /// A file has one name.
+    #[cfg(target_os = "silica")]
+    fn new_with_link_count(_meta: &fs::Metadata, _path: &Path) -> Option<(Self, u64)> {
+        None
+    }
+
     #[cfg(windows)]
     fn new_with_link_count(_meta: &fs::Metadata, path: &Path) -> Option<(Self, u64)> {
         use std::os::windows::ffi::OsStrExt;

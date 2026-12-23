@@ -835,6 +835,10 @@ fn prepare_rustc(build_runner: &BuildRunner<'_, '_>, unit: &Unit) -> CargoResult
     let mut base = build_runner
         .compilation
         .rustc_process(unit, is_primary, is_workspace)?;
+    base.writes(build_runner.files().output_dir(unit));
+    if unit.profile.incremental {
+        base.writes(build_runner.files().incremental_dir(unit));
+    }
     build_base_args(build_runner, &mut base, unit)?;
     if unit.pkg.manifest().is_embedded() {
         if !gctx.cli_unstable().script {
@@ -936,7 +940,7 @@ fn prepare_rustdoc(build_runner: &BuildRunner<'_, '_>, unit: &Unit) -> CargoResu
         build_runner.files().output_dir(unit)
     };
 
-    rustdoc.arg("-o").arg(&doc_dir);
+    rustdoc.arg("-o").arg(&doc_dir).writes(&doc_dir);
     rustdoc.args(&features_args(unit));
     rustdoc.args(&check_cfg_args(unit));
 

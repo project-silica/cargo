@@ -12,8 +12,8 @@ use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::io::{self, Write};
 use std::iter::once;
-use std::path::Path;
-use std::process::{Command, ExitStatus, Output};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitStatus, Output};
 
 /// A builder object for an external process, similar to [`std::process::Command`].
 #[derive(Clone, Debug)]
@@ -45,6 +45,22 @@ pub struct ProcessBuilder {
     stdin: Option<Vec<u8>>,
     stdout: Option<Stdio>,
     stderr: Option<Stdio>,
+    /// See [`ProcessBuilder::reads`].
+    dirs: Vec<(PathBuf, DirAccess)>,
+    /// See [`ProcessBuilder::at_once`].
+    at_once: u32,
+}
+
+/// What a process does in a directory it is given, each including the one
+/// before.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum DirAccess {
+    /// Reads it.
+    Read,
+    /// Reads it and starts the programs in it by name.
+    Run,
+    /// Reads and changes it. It starts no program there by name.
+    Write,
 }
 
 impl fmt::Display for ProcessBuilder {
@@ -90,7 +106,71 @@ impl ProcessBuilder {
             stdin: None,
             stdout: None,
             stderr: None,
+            dirs: Vec::new(),
+            at_once: 1,
         }
+    }
+
+    /// (chainable) Lets the process read the directory at `path`.
+    ///
+    /// Silica gives a process the directories named by this, [`runs`] and
+    /// [`writes`], at the paths they have here, and no others. A process for
+    /// which none is named has those Cargo itself has. Other systems go by
+    /// the user a process runs as, and there these say nothing.
+    ///
+    /// A directory that is not there is left out.
+    ///
+    /// [`runs`]: Self::runs
+    /// [`writes`]: Self::writes
+    pub fn reads<T: AsRef<Path>>(&mut self, path: T) -> &mut Self {
+        self.dir(path.as_ref(), DirAccess::Read)
+    }
+
+    /// (chainable) Lets the process read the directory at `path` and start
+    /// the programs in it by name. See [`Self::reads`].
+    pub fn runs<T: AsRef<Path>>(&mut self, path: T) -> &mut Self {
+        self.dir(path.as_ref(), DirAccess::Run)
+    }
+
+    /// (chainable) Lets the process change the directory at `path`, which is
+    /// made if it is not there. The first one is where it puts temporary
+    /// files. See [`Self::reads`].
+    pub fn writes<T: AsRef<Path>>(&mut self, path: T) -> &mut Self {
+        self.dir(path.as_ref(), DirAccess::Write)
+    }
+
+    fn dir(&mut self, path: &Path, access: DirAccess) -> &mut Self {
+        self.dirs.push((path.to_path_buf(), access));
+        self
+    }
+
+    /// The directories named for the process.
+    pub fn get_dirs(&self) -> &[(PathBuf, DirAccess)] {
+        &self.dirs
+    }
+
+    /// (chainable) Says that `count` processes like this one run at a time.
+    ///
+    /// A process on Silica has a fixed amount of memory, which is an equal
+    /// share of what there is for that many.
+    pub fn at_once(&mut self, count: u32) -> &mut Self {
+        self.at_once = count.max(1);
+        self
+    }
+
+    /// How many processes like this one run at a time.
+    pub fn get_at_once(&self) -> u32 {
+        self.at_once
+    }
+
+    /// The first directory the process can change.
+    fn first_written(&self) -> Option<&Path> {
+        let written = |(_, access): &&(PathBuf, DirAccess)| *access == DirAccess::Write;
+        self.dirs.iter().find(written).map(|(path, _)| path.as_path())
+    }
+
+    fn spawn(&self, command: &mut Command) -> io::Result<Child> {
+        imp::spawn(self, command)
     }
 
     /// (chainable) Sets the executable for the process.
@@ -269,7 +349,7 @@ impl ProcessBuilder {
             if let Some(stderr) = &self.stderr {
                 cmd.stderr(stderr.to_std());
             }
-            match cmd.spawn() {
+            match self.spawn(&mut cmd) {
                 Err(ref e) if self.should_retry_with_argfile(e) => {}
                 Err(e) => return Err(e),
                 Ok(mut child) => return child.wait(),
@@ -282,7 +362,7 @@ impl ProcessBuilder {
         if let Some(stderr) = &self.stderr {
             cmd.stderr(stderr.to_std());
         }
-        let status = cmd.spawn()?.wait();
+        let status = self.spawn(&mut cmd)?.wait();
         close_tempfile_and_log_error(argfile);
         status
     }
@@ -330,7 +410,7 @@ impl ProcessBuilder {
     fn _output(&self) -> io::Result<Output> {
         if !debug_force_argfile(self.retry_with_argfile) {
             let mut cmd = self.build_command();
-            match piped(&mut cmd, self.stdin.is_some()).spawn() {
+            match self.spawn(piped(&mut cmd, self.stdin.is_some())) {
                 Err(ref e) if self.should_retry_with_argfile(e) => {}
                 Err(e) => return Err(e),
                 Ok(mut child) => {
@@ -342,7 +422,7 @@ impl ProcessBuilder {
             }
         }
         let (mut cmd, argfile) = self.build_command_with_argfile()?;
-        let mut child = piped(&mut cmd, self.stdin.is_some()).spawn()?;
+        let mut child = self.spawn(piped(&mut cmd, self.stdin.is_some()))?;
         if let Some(stdin) = &self.stdin {
             child.stdin.take().unwrap().write_all(stdin)?;
         }
@@ -390,14 +470,14 @@ impl ProcessBuilder {
 
         let spawn = |mut cmd| {
             if !debug_force_argfile(self.retry_with_argfile) {
-                match piped(&mut cmd, false).spawn() {
+                match self.spawn(piped(&mut cmd, false)) {
                     Err(ref e) if self.should_retry_with_argfile(e) => {}
                     Err(e) => return Err(e),
                     Ok(child) => return Ok((child, None)),
                 }
             }
             let (mut cmd, argfile) = self.build_command_with_argfile()?;
-            Ok((piped(&mut cmd, false).spawn()?, Some(argfile)))
+            Ok((self.spawn(piped(&mut cmd, false))?, Some(argfile)))
         };
 
         let status = (|| {
@@ -487,9 +567,14 @@ impl ProcessBuilder {
     fn build_command_with_argfile(&self) -> io::Result<(Command, NamedTempFile)> {
         use std::io::Write as _;
 
+        // Where the process can read it.
+        let dir = match self.first_written() {
+            Some(dir) if cfg!(target_os = "silica") => dir.to_path_buf(),
+            _ => env::temp_dir(),
+        };
         let mut tmp = tempfile::Builder::new()
             .prefix("cargo-argfile.")
-            .tempfile()?;
+            .tempfile_in(dir)?;
 
         let mut arg = OsString::from("@");
         arg.push(tmp.path());
@@ -547,6 +632,9 @@ impl ProcessBuilder {
                 }
             }
         }
+        // A process on Silica has no descriptors of another's to share the
+        // pool by, and counts its own jobs.
+        #[cfg(not(target_os = "silica"))]
         if let Some(ref c) = self.jobserver {
             c.configure(&mut command);
         }
@@ -638,6 +726,11 @@ mod imp {
     use anyhow::Result;
     use std::io;
     use std::os::unix::process::CommandExt;
+    use std::process::{Child, Command};
+
+    pub fn spawn(_: &ProcessBuilder, command: &mut Command) -> io::Result<Child> {
+        command.spawn()
+    }
 
     pub fn exec_replace(process_builder: &ProcessBuilder) -> Result<()> {
         let mut error;
@@ -671,14 +764,107 @@ mod imp {
     }
 }
 
+/// The directories to give a process for those named, at absolute paths and
+/// from the outermost in: each once with the most it was named for, and one
+/// inside another only if more is done in it.
+#[cfg(any(test, target_os = "silica"))]
+fn given(named: &[(PathBuf, DirAccess)]) -> io::Result<Vec<(PathBuf, DirAccess)>> {
+    let mut dirs = named
+        .iter()
+        .map(|(path, access)| {
+            let path = std::path::absolute(path)?;
+            Ok((crate::paths::normalize_path(&path), *access))
+        })
+        .collect::<io::Result<Vec<_>>>()?;
+    dirs.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
+    let mut given: Vec<(PathBuf, DirAccess)> = Vec::new();
+    for (path, access) in dirs {
+        let around = given.iter().rev().find(|(dir, _)| path.starts_with(dir));
+        if around.is_none_or(|(_, around)| access > *around) {
+            given.push((path, access));
+        }
+    }
+    Ok(given)
+}
+
+#[cfg(target_os = "silica")]
+mod imp {
+    use super::{DirAccess, ProcessBuilder, given};
+    use anyhow::Result;
+    use std::fs;
+    use std::io;
+    use std::os::silica::process::{CommandExt, DirAccess as Access, Image};
+    use std::path::Path;
+    use std::process::{Child, Command};
+
+    /// Starts the program at the command's path, which Cargo decides on and
+    /// no directory has to allow.
+    pub fn spawn(process: &ProcessBuilder, command: &mut Command) -> io::Result<Child> {
+        let program = crate::paths::resolve_executable(Path::new(command.get_program()))
+            .map_err(|e| io::Error::new(io::ErrorKind::NotFound, e))?;
+        let share = crate::memory_for_processes() / u64::from(process.at_once);
+        let bits = share.checked_ilog2().ok_or(io::ErrorKind::OutOfMemory)?;
+        command.image(&Image::open(program)?, bits as u8);
+        let spawn = |command: &mut Command| {
+            command.spawn().map_err(|e| match e.kind() {
+                io::ErrorKind::OutOfMemory => {
+                    let (share, free) = ((1 << bits) >> 20, crate::free_memory() >> 20);
+                    let what = format!("it is to have {share} MiB of memory, and {free} are free");
+                    io::Error::new(e.kind(), what)
+                }
+                _ => e,
+            })
+        };
+        if process.dirs.is_empty() {
+            return spawn(command.grant_all_dirs());
+        }
+        if let Some(dir) = process.first_written() {
+            command.env("TMPDIR", std::path::absolute(dir)?);
+        }
+        for (path, access) in &process.dirs {
+            if *access == DirAccess::Write && !path.is_dir() {
+                fs::create_dir_all(path)?;
+            }
+        }
+        for (path, access) in given(&process.dirs)? {
+            if !path.is_dir() {
+                continue;
+            }
+            let access = match access {
+                DirAccess::Read => Access::Read,
+                DirAccess::Run => Access::Run,
+                DirAccess::Write => Access::ReadWrite,
+            };
+            let name = path.to_str().ok_or(io::ErrorKind::InvalidFilename)?;
+            command.grant_dir(name.trim_start_matches('/'), &path, access);
+        }
+        spawn(command)
+    }
+
+    /// A program cannot become another. This one waits for the other and has
+    /// its answer.
+    pub fn exec_replace(process_builder: &ProcessBuilder) -> Result<()> {
+        process_builder.exec()
+    }
+
+    pub fn command_line_too_big(err: &io::Error) -> bool {
+        err.kind() == io::ErrorKind::ArgumentListTooLong
+    }
+}
+
 #[cfg(windows)]
 mod imp {
     use super::{ProcessBuilder, ProcessError};
     use anyhow::Result;
     use std::io;
+    use std::process::{Child, Command};
     use windows_sys::Win32::Foundation::{FALSE, TRUE};
     use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
     use windows_sys::core::BOOL;
+
+    pub fn spawn(_: &ProcessBuilder, command: &mut Command) -> io::Result<Child> {
+        command.spawn()
+    }
 
     unsafe extern "system" fn ctrlc_handler(_: u32) -> BOOL {
         // Do nothing; let the child process handle it.
@@ -704,8 +890,39 @@ mod imp {
 
 #[cfg(test)]
 mod tests {
-    use super::ProcessBuilder;
+    use super::DirAccess::{Read, Run, Write};
+    use super::{ProcessBuilder, given};
     use std::fs;
+    use std::path::Path;
+
+    #[test]
+    fn directories_given_once_and_inside_only_for_more() {
+        let mut cmd = ProcessBuilder::new("rustc");
+        cmd.reads("/ws")
+            .runs("/tools")
+            .reads("/ws/target")
+            .writes("/ws/target/debug/deps")
+            .reads("/ws/target/debug/deps/x")
+            .runs("/ws/target/debug/deps/bin")
+            .runs("/ws/bin/")
+            .reads("/ws/bin")
+            .reads("/tools/lib")
+            .writes("/tools/tmp")
+            .writes("/w/../out")
+            .reads("/ws-other");
+        let dirs = given(cmd.get_dirs()).unwrap();
+        let dirs: Vec<_> = dirs.iter().map(|(p, a)| (p.as_path(), *a)).collect();
+        let expected = [
+            ("/out", Write),
+            ("/tools", Run),
+            ("/tools/tmp", Write),
+            ("/ws", Read),
+            ("/ws/bin", Run),
+            ("/ws/target/debug/deps", Write),
+            ("/ws-other", Read),
+        ];
+        assert_eq!(dirs, expected.map(|(p, a)| (Path::new(p), a)));
+    }
 
     #[test]
     fn argfile_build_succeeds() {

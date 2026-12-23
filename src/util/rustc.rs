@@ -35,6 +35,24 @@ pub struct Rustc {
     cache: Mutex<Cache>,
 }
 
+/// Gives `cmd` what a build is done with: the toolchain that has `compiler`
+/// in its `bin`, and the programs in `PATH`.
+pub fn grant_tools(cmd: &mut ProcessBuilder, compiler: &Path) {
+    if !cfg!(target_os = "silica") {
+        return;
+    }
+    if let Ok(compiler) = paths::resolve_executable(compiler)
+        && let Some(toolchain) = compiler.parent().and_then(|bin| bin.parent())
+    {
+        cmd.runs(toolchain);
+    }
+    if let Some(path) = cmd.get_env("PATH") {
+        for dir in env::split_paths(&path) {
+            cmd.runs(dir);
+        }
+    }
+}
+
 impl Rustc {
     /// Runs the compiler at `path` to learn various pieces of information about
     /// it, with an optional wrapper.
@@ -62,6 +80,7 @@ impl Rustc {
         let mut cmd = ProcessBuilder::new(&path)
             .wrapped(workspace_wrapper.as_ref())
             .wrapped(wrapper.as_deref());
+        grant_tools(&mut cmd, &path);
         apply_env_config(gctx, &mut cmd)?;
         cmd.env(crate::CARGO_ENV, gctx.cargo_exe()?);
         cmd.arg("-vV");
@@ -120,6 +139,7 @@ impl Rustc {
     /// Gets a process builder set up to use the found rustc version, with a wrapper if `Some`.
     pub fn process(&self) -> ProcessBuilder {
         let mut cmd = ProcessBuilder::new(self.path.as_path()).wrapped(self.wrapper.as_ref());
+        grant_tools(&mut cmd, &self.path);
         cmd.retry_with_argfile(true);
         cmd
     }
@@ -129,12 +149,14 @@ impl Rustc {
         let mut cmd = ProcessBuilder::new(self.path.as_path())
             .wrapped(self.workspace_wrapper.as_ref())
             .wrapped(self.wrapper.as_ref());
+        grant_tools(&mut cmd, &self.path);
         cmd.retry_with_argfile(true);
         cmd
     }
 
     pub fn process_no_wrapper(&self) -> ProcessBuilder {
         let mut cmd = ProcessBuilder::new(&self.path);
+        grant_tools(&mut cmd, &self.path);
         cmd.retry_with_argfile(true);
         cmd
     }

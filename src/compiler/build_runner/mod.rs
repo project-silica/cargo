@@ -479,6 +479,9 @@ impl<'a, 'gctx> BuildRunner<'a, 'gctx> {
         let files = self.files.as_ref().unwrap();
         for &kind in self.bcx.all_kinds.iter() {
             let layout = files.layout(kind);
+            self.compilation
+                .tmp
+                .insert(kind, layout.build_dir().tmp().to_path_buf());
             if let Some(artifact_dir) = layout.artifact_dir() {
                 self.compilation
                     .root_output

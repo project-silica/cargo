@@ -1,12 +1,12 @@
 pub use self::imp::read2;
 
-#[cfg(unix)]
+#[cfg(any(unix, target_os = "silica"))]
 mod imp {
     use libc::{F_GETFL, F_SETFL, O_NONBLOCK, c_int, fcntl};
     use std::io;
     use std::io::prelude::*;
     use std::mem;
-    use std::os::unix::prelude::*;
+    use std::os::fd::AsRawFd;
     use std::process::{ChildStderr, ChildStdout};
 
     fn set_nonblock(fd: c_int) -> io::Result<()> {

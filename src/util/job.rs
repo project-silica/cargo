@@ -46,6 +46,17 @@ mod imp {
     }
 }
 
+/// A child runs on what the program that started it gave it, and ends with
+/// that program: there is nothing to set up.
+#[cfg(target_os = "silica")]
+mod imp {
+    pub type Setup = ();
+
+    pub unsafe fn setup() -> Option<()> {
+        Some(())
+    }
+}
+
 #[cfg(windows)]
 mod imp {
     use std::io;

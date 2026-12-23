@@ -173,13 +173,11 @@ clap = { workspace = true, features = ["wrap_help"] }
 clap_complete.workspace = true
 color-print.workspace = true
 crates-io.workspace = true
-curl = { workspace = true, features = ["http2"] }
 curl-sys.workspace = true
 filetime.workspace = true
 flate2.workspace = true
 futures.workspace = true
 futures-timer.workspace = true
-git2.workspace = true
 git2-curl.workspace = true
 gix.workspace = true
 glob.workspace = true
@@ -235,6 +233,16 @@ winnow.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
+
+[target.'cfg(not(target_os = "silica"))'.dependencies]
+curl = { workspace = true, features = ["http2"] }
+git2.workspace = true
+
+# TLS is rustls's, on the system's own arithmetic. Repositories are reached
+# through curl. libgit2 has no network of its own, and so no OpenSSL and no SSH.
+[target.'cfg(target_os = "silica")'.dependencies]
+curl = { workspace = true, features = ["http2", "rustls", "static-curl"] }
+git2 = { version = "0.21.0", default-features = false, features = ["cred", "vendored-libgit2"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 cargo-credential-libsecret.workspace = true

@@ -1,0 +1,134 @@
+crate tar 0.4.46 3f6221d9a6003c78398e3b239969f352578258df48c8eb051caadae0015bc840
+--- a/src/entry.rs
++++ b/src/entry.rs
+@@ -593,7 +593,7 @@
+             }
+             return Ok(Unpacked::__Nonexhaustive);
+ 
+-            #[cfg(target_arch = "wasm32")]
++            #[cfg(any(target_arch = "wasm32", target_os = "silica"))]
+             #[allow(unused_variables)]
+             fn symlink(src: &Path, dst: &Path) -> io::Result<()> {
+                 Err(io::Error::new(io::ErrorKind::Other, "Not implemented"))
+@@ -771,7 +771,7 @@
+         }
+ 
+         // Windows does not support posix numeric ownership IDs
+-        #[cfg(any(windows, target_arch = "wasm32"))]
++        #[cfg(any(windows, target_arch = "wasm32", target_os = "silica"))]
+         fn _set_ownerships(
+             _: &Path,
+             _: &Option<&mut std::fs::File>,
+@@ -845,6 +845,19 @@
+             }
+         }
+ 
++        /// A file has no mode to set, and nothing it says is lost on a
++        /// reader: that a script is one is in its first line.
++        #[cfg(target_os = "silica")]
++        fn _set_perms(
++            _: &Path,
++            _: Option<&mut std::fs::File>,
++            _: u32,
++            _: u32,
++            _: bool,
++        ) -> io::Result<()> {
++            Ok(())
++        }
++
+         #[cfg(target_arch = "wasm32")]
+         #[allow(unused_variables)]
+         fn _set_perms(
+@@ -895,7 +908,7 @@
+         }
+         // Windows does not completely support posix xattrs
+         // https://en.wikipedia.org/wiki/Extended_file_attributes#Windows_NT
+-        #[cfg(any(windows, not(feature = "xattr"), target_arch = "wasm32"))]
++        #[cfg(any(windows, not(feature = "xattr"), target_arch = "wasm32", target_os = "silica"))]
+         fn set_xattrs(_: &mut EntryFields, _: &Path) -> io::Result<()> {
+             Ok(())
+         }
+--- a/src/header.rs
++++ b/src/header.rs
+@@ -20,7 +20,7 @@
+ ///
+ /// This value, chosen after careful deliberation, corresponds to _Jul 23, 2006_,
+ /// which is the date of the first commit for what would become Rust.
+-#[cfg(all(any(unix, windows), not(target_arch = "wasm32")))]
++#[cfg(all(any(unix, windows, target_os = "silica"), not(target_arch = "wasm32")))]
+ pub const DETERMINISTIC_TIMESTAMP: u64 = 1153704088;
+ 
+ pub(crate) const BLOCK_SIZE: u64 = 512;
+@@ -779,6 +779,25 @@
+         }
+     }
+ 
++    #[cfg(target_os = "silica")]
++    fn fill_platform_from(&mut self, meta: &fs::Metadata, mode: HeaderMode) {
++        // A file has no owner and no mode. Who can read it is who was given
++        // its directory.
++        self.set_uid(0);
++        self.set_gid(0);
++        self.set_mtime(match mode {
++            HeaderMode::Complete => std::os::silica::fs::MetadataExt::modified_ns(meta) / 1_000_000_000,
++            HeaderMode::Deterministic => DETERMINISTIC_TIMESTAMP,
++        });
++        let (kind, fs_mode) = if meta.is_dir() {
++            (EntryType::dir(), 0o755)
++        } else {
++            (EntryType::file(), 0o644)
++        };
++        self.set_mode(fs_mode);
++        self.set_entry_type(kind);
++    }
++
+     #[cfg(target_arch = "wasm32")]
+     #[allow(unused_variables)]
+     fn fill_platform_from(&mut self, meta: &fs::Metadata, mode: HeaderMode) {
+@@ -1670,7 +1689,7 @@
+     copy_path_into_inner(slot, path, is_link_name, true, allow_absolute)
+ }
+ 
+-#[cfg(target_arch = "wasm32")]
++#[cfg(any(target_arch = "wasm32", target_os = "silica"))]
+ fn ends_with_slash(p: &Path) -> bool {
+     p.to_string_lossy().ends_with('/')
+ }
+@@ -1686,7 +1705,7 @@
+     p.as_os_str().as_bytes().ends_with(b"/")
+ }
+ 
+-#[cfg(any(windows, target_arch = "wasm32"))]
++#[cfg(any(windows, target_arch = "wasm32", target_os = "silica"))]
+ pub fn path2bytes(p: &Path) -> io::Result<Cow<'_, [u8]>> {
+     p.as_os_str()
+         .to_str()
+@@ -1748,7 +1767,7 @@
+     })
+ }
+ 
+-#[cfg(target_arch = "wasm32")]
++#[cfg(any(target_arch = "wasm32", target_os = "silica"))]
+ pub fn bytes2path(bytes: Cow<[u8]>) -> io::Result<Cow<Path>> {
+     Ok(match bytes {
+         Cow::Borrowed(bytes) => {
+@@ -1760,7 +1779,7 @@
+     })
+ }
+ 
+-#[cfg(target_arch = "wasm32")]
++#[cfg(any(target_arch = "wasm32", target_os = "silica"))]
+ fn invalid_utf8<T>(_: T) -> io::Error {
+     io::Error::new(io::ErrorKind::InvalidData, "Invalid utf-8")
+ }
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -46,7 +46,7 @@
+ pub use crate::entry::{Entry, Unpacked};
+ pub use crate::entry_type::EntryType;
+ pub use crate::header::GnuExtSparseHeader;
+-#[cfg(all(any(unix, windows), not(target_arch = "wasm32")))]
++#[cfg(all(any(unix, windows, target_os = "silica"), not(target_arch = "wasm32")))]
+ pub use crate::header::DETERMINISTIC_TIMESTAMP;
+ pub use crate::header::{GnuHeader, GnuSparseHeader, Header, HeaderMode, OldHeader, UstarHeader};
+ pub use crate::pax::{PaxExtension, PaxExtensions};

@@ -193,6 +193,13 @@ fn run_doc_tests(
         gctx.shell().status("Doc-tests", unit.target.name())?;
         let mut p = compilation.rustdoc_process(unit, script_metas.as_ref())?;
 
+        // It writes the tests there, compiles them and runs them, in turn
+        // with nothing else.
+        if let Some(tmp) = compilation.tmp.get(&unit.kind) {
+            p.writes(tmp);
+        }
+        p.at_once(1);
+
         for (var, value) in env {
             p.env(var, value);
         }

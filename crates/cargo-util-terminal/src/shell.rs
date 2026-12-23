@@ -660,6 +660,21 @@ mod imp {
     }
 }
 
+#[cfg(target_os = "silica")]
+mod imp {
+    use super::{Shell, TtyWidth};
+
+    /// A program's output is a stream, or lines of the log. A terminal that
+    /// shows either does not say so to the program.
+    pub fn stderr_width() -> TtyWidth {
+        TtyWidth::NoTty
+    }
+
+    pub fn err_erase_line(shell: &mut Shell) {
+        let _ = shell.output.stderr().write_all(b"\x1B[K");
+    }
+}
+
 #[cfg(windows)]
 mod imp {
     use std::{cmp, mem, ptr};

@@ -1,7 +1,11 @@
-use std::{fs::File, io::Error};
+use std::io::Error;
+
+#[cfg(not(target_os = "silica"))]
+use std::fs::File;
 
 /// Reset stdin and stdout to the attached console / tty for the duration of the closure.
 /// If no console is available, stdin and stdout will be redirected to null.
+#[cfg(not(target_os = "silica"))]
 pub fn stdin_stdout_to_console<F, T>(f: F) -> Result<T, Error>
 where
     F: FnOnce() -> T,
@@ -16,6 +20,17 @@ where
     Ok(f())
 }
 
+/// A Silica program has the streams it was started with. No name reaches the
+/// console of whoever started it.
+#[cfg(target_os = "silica")]
+pub fn stdin_stdout_to_console<F, T>(_: F) -> Result<T, Error>
+where
+    F: FnOnce() -> T,
+{
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
+#[cfg(not(target_os = "silica"))]
 enum Stdio {
     Stdin,
     Stdout,
@@ -133,7 +148,7 @@ mod imp {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_os = "silica")))]
 mod test {
     use std::fs::OpenOptions;
     use std::io::{Seek, Write};
