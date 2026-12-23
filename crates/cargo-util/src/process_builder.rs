@@ -791,11 +791,41 @@ fn given(named: &[(PathBuf, DirAccess)]) -> io::Result<Vec<(PathBuf, DirAccess)>
 mod imp {
     use super::{DirAccess, ProcessBuilder, given};
     use anyhow::Result;
+    use std::collections::HashMap;
     use std::fs;
     use std::io;
     use std::os::silica::process::{CommandExt, DirAccess as Access, Image};
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::process::{Child, Command};
+    use std::sync::Mutex;
+    use std::time::SystemTime;
+
+    /// The program at `path`, loaded. One in a directory whose programs the
+    /// process itself starts is a tool, such as the compiler, which every unit
+    /// of a build is started from again: it is read from its file once and
+    /// kept while the file is the same.
+    fn image(path: &Path, dirs: &[(PathBuf, DirAccess)]) -> io::Result<Image> {
+        static TOOLS: Mutex<Option<HashMap<PathBuf, (SystemTime, u64, Image)>>> = Mutex::new(None);
+        let runs = |(dir, access): &(PathBuf, DirAccess)| {
+            *access == DirAccess::Run && path.starts_with(dir)
+        };
+        if !dirs.iter().any(runs) {
+            return Image::open(path);
+        }
+        let file = fs::metadata(path)?;
+        let is = (file.modified()?, file.len());
+        // Whoever else wants it meanwhile waits for it here.
+        let mut tools = TOOLS.lock().unwrap();
+        let tools = tools.get_or_insert_default();
+        if let Some((modified, len, image)) = tools.get(path)
+            && (*modified, *len) == is
+        {
+            return Ok(image.clone());
+        }
+        let image = Image::open(path)?;
+        tools.insert(path.to_path_buf(), (is.0, is.1, image.clone()));
+        Ok(image)
+    }
 
     /// Starts the program at the command's path, which Cargo decides on and
     /// no directory has to allow.
@@ -804,7 +834,7 @@ mod imp {
             .map_err(|e| io::Error::new(io::ErrorKind::NotFound, e))?;
         let share = crate::memory_for_processes() / u64::from(process.at_once);
         let bits = share.checked_ilog2().ok_or(io::ErrorKind::OutOfMemory)?;
-        command.image(&Image::open(program)?, bits as u8);
+        command.image(&image(&program, &process.dirs)?, bits as u8);
         let spawn = |command: &mut Command| {
             command.spawn().map_err(|e| match e.kind() {
                 io::ErrorKind::OutOfMemory => {
