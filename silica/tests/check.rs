@@ -1,8 +1,3 @@
-//! Cargo on Silica, with [`hostile`](hostile.rs) as its compiler and as all
-//! it runs. Started with two directories: `/sdk`, whose Cargo it is, and
-//! `/work`. `TEST cargo.<name> PASS` for each, and exit status 1 if one
-//! failed. The workshop's `os/tools/test.sh --guest native_sdk` runs it.
-
 use std::fs;
 use std::io::{BufRead, BufReader, Read};
 use std::os::silica::process::{CommandExt, DirAccess, Image};
@@ -83,7 +78,6 @@ fn cargo(image: &Image, args: &[&str]) -> Output {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    // Shown as it comes: what does not end says where it was.
     let stderr = child.stderr.take().unwrap();
     let stderr = std::thread::spawn(move || shown(stderr));
     let stdout = shown(child.stdout.take().unwrap());
@@ -130,7 +124,6 @@ fn run(image: &Image) -> bool {
         && fs::read("/work/ws/written").unwrap() == b"here"
 }
 
-/// Nothing changed, so nothing is built again.
 fn fresh(image: &Image) -> bool {
     let output = cargo(image, &["build", "-v"]);
     let log = String::from_utf8_lossy(&output.stderr).into_owned();
@@ -146,7 +139,6 @@ fn new(image: &Image) -> bool {
             .contains("Hello")
 }
 
-/// A command of the user's is what Cargo is, with all it has.
 fn subcommand(image: &Image) -> bool {
     fs::create_dir_all("/work/home/bin").unwrap();
     fs::write("/work/home/bin/cargo-vv", HOSTILE).unwrap();

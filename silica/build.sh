@@ -1,16 +1,4 @@
 #!/usr/bin/env bash
-# Cargo for Silica, from a workshop that has built its toolchain:
-#
-#   silica/build.sh amd64|aarch64|host [cargo build arguments]
-#
-# `host` is this machine: the Cargo of the workshop's own toolchain, built with
-# the compiler $RUSTC. Both are this source, so both give a program the same
-# symbols (`compute_metadata`), and what a machine running Silica builds is
-# what this one does.
-#
-# The program is $CARGO_TARGET_DIR/<target>/release/cargo, and names nothing
-# of the machine it was built on. The published crates it needs changed are
-# the workshop's (os/crates).
 set -euo pipefail
 
 cd "$(dirname "$(readlink -f "$0")")/.."
@@ -37,7 +25,6 @@ amd64 | aarch64)
 host)
   host=$("${RUSTC:?the compiler to build with}" -vV | sed -n 's/^host: //p')
   channel=$(sed -n 's/^channel *= *"\([^"]*\)"/\1/p' "$SILICA_WS/system/rust-toolchain.toml")
-  # It needs nothing of this machine but its C library.
   export LIBZ_SYS_STATIC=1
   maps=
   while IFS= read -r path; do maps+=" -ffile-prefix-map=$path"; done <<<"$SILICA_PATHS"

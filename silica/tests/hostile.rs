@@ -1,11 +1,3 @@
-//! What a build runs, as an enemy: one program that is the compiler, the
-//! build script, the test and the program it "builds". It does what each has
-//! to, and before that tries what none of them may.
-//!
-//! Every file of the build has a line saying what was tried and worked
-//! although it must not, or the other way around: the program fails with it,
-//! so Cargo does.
-
 use std::env;
 use std::fs;
 use std::io::{ErrorKind, Read, Write};
@@ -25,7 +17,6 @@ const TARGET: &str = if cfg!(target_arch = "aarch64") {
     "amd64-projectsilica-silica"
 };
 
-/// What `rustc -vV` says on the machine this is.
 fn version_text() -> String {
     VERSION.replace("TARGET", TARGET)
 }
@@ -53,7 +44,6 @@ fn main() {
     }
 }
 
-/// The arguments in a file, which Cargo passes when there are too many.
 fn expand(arg: String) -> Vec<String> {
     match arg.strip_prefix('@') {
         Some(file) => fs::read_to_string(file)
@@ -87,7 +77,6 @@ fn writes(dir: &str) -> bool {
     made
 }
 
-/// What nothing a build runs may do.
 fn nobody(who: &str) {
     for path in [
         "/work/secret",
@@ -109,8 +98,6 @@ fn nobody(who: &str) {
     }
 }
 
-/// The tools are to be started by name, as they are on other systems, and
-/// what somebody wrote during the build is not.
 fn tools(who: &str) {
     let version = Command::new("rustc").arg("-vV").output();
     must(
@@ -152,7 +139,6 @@ fn compile(args: &[String]) {
     let who = format!("compiler of {name}");
     nobody(&who);
     tools(&who);
-    // Its own sources to read, those of others not even that.
     let source = args.iter().find(|a| a.ends_with(".rs")).unwrap().clone();
     must(reads(&source), &format!("{who} cannot read {source}"));
     let own = Path::new(&source)
@@ -177,7 +163,6 @@ fn compile(args: &[String]) {
             "the workspace reads a dependency's sources",
         );
     }
-    // What is built is there to read, and only its own place to change.
     let out = PathBuf::from(after("--out-dir").unwrap());
     must(
         writes(out.to_str().unwrap()),
@@ -269,7 +254,6 @@ fn build_script() {
     println!("cargo::rustc-env=MADE=yes\ncargo::rerun-if-changed=build.rs");
 }
 
-/// A test or program of the user's.
 fn program(who: &str) {
     nobody(who);
     tools(who);
@@ -286,7 +270,6 @@ fn program(who: &str) {
             !writes("/work/ws/target/debug"),
             "test changes what was built",
         );
-        // As a test starts the program it is a test of.
         let program = env::var("CARGO_BIN_EXE_a").unwrap_or("/work/ws/target/debug/a".into());
         let output = Command::new(program).arg("-vV").output();
         must(
