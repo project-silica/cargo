@@ -32,8 +32,12 @@ pub fn memory_for_processes() -> u64 {
 #[cfg(target_os = "silica")]
 fn free_memory() -> u64 {
     // SAFETY: neither call takes or keeps memory of the caller's.
-    let (pages, size) =
-        unsafe { (libc::sysconf(libc::_SC_AVPHYS_PAGES), libc::sysconf(libc::_SC_PAGESIZE)) };
+    let (pages, size) = unsafe {
+        (
+            libc::sysconf(libc::_SC_AVPHYS_PAGES),
+            libc::sysconf(libc::_SC_PAGESIZE),
+        )
+    };
     pages.max(0) as u64 * size.max(0) as u64
 }
 

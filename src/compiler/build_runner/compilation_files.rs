@@ -797,7 +797,7 @@ fn compute_metadata(
     unit.target.name().hash(&mut shared_hasher);
     unit.target.kind().hash(&mut shared_hasher);
 
-    hash_rustc_version(bcx, &mut shared_hasher, unit);
+    hash_rustc_version(bcx, &mut shared_hasher);
 
     if build_runner.bcx.ws.is_member(&unit.pkg) {
         // This is primarily here for clippy. This ensures that the clippy
@@ -856,6 +856,13 @@ fn compute_metadata(
     dep_c_metadata_hashes.hash(&mut c_metadata_hasher);
 
     let mut unit_id_hasher = shared_hasher.clone();
+    // Keep "host" since some people switch hosts to implicitly change
+    // targets, (like gnu vs musl or gnu vs msvc). Only here: `c_metadata` gets
+    // into the symbols of what depends on a build script or a macro, and a
+    // target's crates are to be the same whatever machine they were built on.
+    if unit.kind.is_host() {
+        bcx.rustc().host.hash(&mut unit_id_hasher);
+    }
     // Mix in the target-metadata of all the dependencies of this target.
     let mut dep_unit_id_hashes = deps_metadata.iter().map(|m| m.unit_id).collect::<Vec<_>>();
     dep_unit_id_hashes.sort();
@@ -904,16 +911,15 @@ fn has_remap_path_prefix(args: &[String]) -> bool {
 }
 
 /// Hash the version of rustc being used during the build process.
-fn hash_rustc_version(bcx: &BuildContext<'_, '_>, hasher: &mut StableHasher, unit: &Unit) {
+fn hash_rustc_version(bcx: &BuildContext<'_, '_>, hasher: &mut StableHasher) {
     let vers = &bcx.rustc().version;
     if vers.pre.is_empty() || bcx.gctx.cli_unstable().separate_nightlies {
         // For stable, keep the artifacts separate. This helps if someone is
-        // testing multiple versions, to avoid recompiles. Note though that for
-        // cross-compiled builds the `host:` line of `verbose_version` is
-        // omitted since rustc should produce the same output for each target
-        // regardless of the host.
+        // testing multiple versions, to avoid recompiles. Note though that the
+        // `host:` line of `verbose_version` is omitted since rustc should
+        // produce the same output for each target regardless of the host.
         for line in bcx.rustc().verbose_version.lines() {
-            if unit.kind.is_host() || !line.starts_with("host: ") {
+            if !line.starts_with("host: ") {
                 line.hash(hasher);
             }
         }
@@ -926,12 +932,6 @@ fn hash_rustc_version(bcx: &BuildContext<'_, '_>, hasher: &mut StableHasher, uni
     // This assumes that the first segment is the important bit ("nightly",
     // "beta", "dev", etc.). Skip other parts like the `.3` in `-beta.3`.
     vers.pre.split('.').next().hash(hasher);
-    // Keep "host" since some people switch hosts to implicitly change
-    // targets, (like gnu vs musl or gnu vs msvc). In the future, we may want
-    // to consider hashing `unit.kind.short_name()` instead.
-    if unit.kind.is_host() {
-        bcx.rustc().host.hash(hasher);
-    }
     // None of the other lines are important. Currently they are:
     // binary: rustc  <-- or "rustdoc"
     // commit-hash: 38114ff16e7856f98b2b4be7ab4cd29b38bed59a

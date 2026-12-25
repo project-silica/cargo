@@ -25,11 +25,16 @@ const TARGET: &str = if cfg!(target_arch = "aarch64") {
     "amd64-projectsilica-silica"
 };
 
+/// What `rustc -vV` says on the machine this is.
+fn version_text() -> String {
+    VERSION.replace("TARGET", TARGET)
+}
+
 fn main() {
     let args: Vec<String> = env::args().skip(1).map(expand).flatten().collect();
     let has = |arg: &str| args.iter().any(|a| a == arg);
     if has("-vV") {
-        println!("{}", VERSION.replace("TARGET", TARGET));
+        println!("{}", version_text());
     } else if has("--print=sysroot") {
         questions();
     } else if has("--crate-name") {
@@ -109,7 +114,7 @@ fn nobody(who: &str) {
 fn tools(who: &str) {
     let version = Command::new("rustc").arg("-vV").output();
     must(
-        version.is_ok_and(|o| o.stdout.starts_with(VERSION.as_bytes())),
+        version.is_ok_and(|o| o.stdout.starts_with(version_text().as_bytes())),
         &format!("{who} cannot start rustc by name"),
     );
     let temporary = env::temp_dir().join("planted");

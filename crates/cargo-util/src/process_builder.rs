@@ -166,7 +166,10 @@ impl ProcessBuilder {
     /// The first directory the process can change.
     fn first_written(&self) -> Option<&Path> {
         let written = |(_, access): &&(PathBuf, DirAccess)| *access == DirAccess::Write;
-        self.dirs.iter().find(written).map(|(path, _)| path.as_path())
+        self.dirs
+            .iter()
+            .find(written)
+            .map(|(path, _)| path.as_path())
     }
 
     fn spawn(&self, command: &mut Command) -> io::Result<Child> {
