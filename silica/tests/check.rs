@@ -1,12 +1,13 @@
 //! Cargo on Silica, with [`hostile`](hostile.rs) as its compiler and as all
-//! it runs. Started with one directory, /work.
+//! it runs. Started with two directories: `/sdk`, whose Cargo it is, and
+//! `/work`. `TEST cargo.<name> PASS` for each, and exit status 1 if one
+//! failed. The workshop's `os/tools/test.sh --guest native_sdk` runs it.
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read};
 use std::os::silica::process::{CommandExt, DirAccess, Image};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, ExitCode, Output, Stdio};
 
-static CARGO: &[u8] = include_bytes!(env!("CARGO_ELF"));
 static HOSTILE: &[u8] = include_bytes!(env!("HOSTILE_ELF"));
 
 fn write(path: &str, text: &str) {
@@ -14,7 +15,9 @@ fn write(path: &str, text: &str) {
     fs::write(path, text).unwrap();
 }
 
-fn main() {
+fn main() -> ExitCode {
+    let image = prepare();
+    let mut failed = false;
     for (name, test) in [
         ("cargo.version", version as fn(&Image) -> bool),
         ("cargo.build", build),
@@ -24,22 +27,31 @@ fn main() {
         ("cargo.new", new),
         ("cargo.subcommand", subcommand),
     ] {
-        static IMAGE: std::sync::OnceLock<Image> = std::sync::OnceLock::new();
-        let image = IMAGE.get_or_init(prepare);
-        println!("TEST {name} {}", if test(image) { "PASS" } else { "FAIL" });
+        let ok = test(&image);
+        println!("TEST {name} {}", if ok { "PASS" } else { "FAIL" });
+        failed |= !ok;
     }
-    println!("cargocheck: done");
+    ExitCode::from(failed as u8)
 }
 
 fn prepare() -> Image {
     fs::create_dir_all("/work/tools/bin").unwrap();
     fs::write("/work/tools/bin/rustc", HOSTILE).unwrap();
     write("/work/secret", "secret");
-    write("/work/home/credentials.toml", "[registry]\ntoken = \"secret\"\n");
+    write(
+        "/work/home/credentials.toml",
+        "[registry]\ntoken = \"secret\"\n",
+    );
     write("/work/home/config.toml", "[net]\noffline = true\n");
-    write("/work/other/Cargo.toml", "[package]\nname = \"other\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(
+        "/work/other/Cargo.toml",
+        "[package]\nname = \"other\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write("/work/other/src/lib.rs", "pub fn f() {}\n");
-    write("/work/ws/Cargo.toml", "[workspace]\nmembers = [\"a\"]\nresolver = \"3\"\n");
+    write(
+        "/work/ws/Cargo.toml",
+        "[workspace]\nmembers = [\"a\"]\nresolver = \"3\"\n",
+    );
     write(
         "/work/ws/a/Cargo.toml",
         "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n\
@@ -48,7 +60,7 @@ fn prepare() -> Image {
     write("/work/ws/a/build.rs", "fn main() {}\n");
     write("/work/ws/a/src/main.rs", "fn main() {}\n");
     write("/work/ws/a/tests/it.rs", "#[test]\nfn it() {}\n");
-    Image::new(CARGO).unwrap()
+    Image::open("/sdk/bin/cargo").unwrap()
 }
 
 fn cargo(image: &Image, args: &[&str]) -> Output {
@@ -75,7 +87,11 @@ fn cargo(image: &Image, args: &[&str]) -> Output {
     let stderr = child.stderr.take().unwrap();
     let stderr = std::thread::spawn(move || shown(stderr));
     let stdout = shown(child.stdout.take().unwrap());
-    let output = Output { status: child.wait().unwrap(), stdout, stderr: stderr.join().unwrap() };
+    let output = Output {
+        status: child.wait().unwrap(),
+        stdout,
+        stderr: stderr.join().unwrap(),
+    };
     println!("{}", output.status);
     output
 }
@@ -98,7 +114,8 @@ fn version(image: &Image) -> bool {
 }
 
 fn build(image: &Image) -> bool {
-    cargo(image, &["build"]).status.success() && fs::read("/work/ws/target/debug/a").unwrap() == HOSTILE
+    cargo(image, &["build"]).status.success()
+        && fs::read("/work/ws/target/debug/a").unwrap() == HOSTILE
 }
 
 fn test(image: &Image) -> bool {
@@ -121,8 +138,12 @@ fn fresh(image: &Image) -> bool {
 }
 
 fn new(image: &Image) -> bool {
-    cargo(image, &["new", "--vcs", "none", "/work/ws/fresh"]).status.success()
-        && fs::read_to_string("/work/ws/fresh/src/main.rs").unwrap().contains("Hello")
+    cargo(image, &["new", "--vcs", "none", "/work/ws/fresh"])
+        .status
+        .success()
+        && fs::read_to_string("/work/ws/fresh/src/main.rs")
+            .unwrap()
+            .contains("Hello")
 }
 
 /// A command of the user's is what Cargo is, with all it has.
