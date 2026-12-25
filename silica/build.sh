@@ -42,6 +42,6 @@ host)
   maps=
   while IFS= read -r path; do maps+=" -ffile-prefix-map=$path"; done <<<"$SILICA_PATHS"
   export CFLAGS="${CFLAGS:-}$maps"
-  exec cargo "+$channel" "${build[@]}" --target "$host" --features all-static "$@" ;;
+  exec cargo "+$channel" "${build[@]}" --target "$host" "$@" ;;
 *) echo "error: no Cargo for '$arch'" >&2; exit 2 ;;
 esac

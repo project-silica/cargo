@@ -10,7 +10,6 @@ use crate::sources::source::Source as _;
 use crate::util::HumanBytes;
 use crate::util::errors::{CargoResult, GitCliError};
 use crate::util::network::http::http_handle;
-use crate::util::network::http::needs_custom_http_transport;
 use crate::util::{GlobalContext, IntoUrl, MetricsCounter, Progress, network};
 use crate::workspace::{GitReference, SourceId};
 
@@ -1566,22 +1565,14 @@ fn fetch_with_libgit2(
     })
 }
 
-/// Configure libgit2 to use libcurl if necessary.
-///
-/// If the user has a non-default network configuration, then libgit2 will be
-/// configured to use libcurl instead of the built-in networking support so
-/// that those configuration settings can be used.
+/// Give libgit2 its network: libcurl, set up as for every other request. It is
+/// built without one of its own.
 ///
 /// # Safety
 ///
 /// See [git2_curl::register]
 #[tracing::instrument(skip_all)]
 unsafe fn init_git_transports(gctx: &GlobalContext) {
-    match needs_custom_http_transport(gctx) {
-        Ok(true) => {}
-        _ => return,
-    }
-
     let handle = match http_handle(gctx) {
         Ok(handle) => handle,
         Err(..) => return,
