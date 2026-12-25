@@ -549,17 +549,13 @@ impl SourceId {
     /// For git and url, `as_str` gives the serialisation of a url (which has a spec) and so
     /// insulates against possible changes in how the url crate does hashing.
     ///
-    /// For paths, remove the workspace prefix so the same source will give the
-    /// same hash in different locations, helping reproducible builds.
+    /// For paths, take the way there from the workspace, in it or beside it, so
+    /// the same sources will give the same hash in different locations, helping
+    /// reproducible builds.
     pub fn stable_hash<S: hash::Hasher>(self, workspace: &Path, into: &mut S) {
         if self.is_path() {
-            if let Ok(p) = self
-                .inner
-                .url
-                .to_file_path()
-                .unwrap()
-                .strip_prefix(workspace)
-            {
+            let path = self.inner.url.to_file_path().unwrap();
+            if let Some(p) = pathdiff::diff_paths(path, workspace) {
                 self.inner.kind.hash(into);
                 p.to_str().unwrap().hash(into);
                 return;
@@ -768,6 +764,26 @@ mod tests {
         let foo = SourceKind::Git(GitReference::Branch("foo".to_string()));
         let s3 = SourceId::new(foo, loc, None).unwrap();
         assert_ne!(s1, s3);
+    }
+
+    #[test]
+    fn a_path_is_hashed_as_the_way_to_it() {
+        use std::hash::Hasher;
+        use std::path::Path;
+
+        use crate::util::StableHasher;
+
+        let hash = |root: &str, workspace: &str, path: &str| {
+            let root = std::env::current_dir().unwrap().join(root);
+            let source_id = SourceId::for_path(&root.join(path)).unwrap();
+            let mut hasher = StableHasher::new();
+            source_id.stable_hash(&root.join(Path::new(workspace)), &mut hasher);
+            Hasher::finish(&hasher)
+        };
+        for path in ["ws/crate", "beside/crate"] {
+            assert_eq!(hash("a", "ws", path), hash("b/c", "ws", path));
+        }
+        assert_ne!(hash("a", "ws", "ws/crate"), hash("a", "ws", "beside/crate"));
     }
 
     // This is a test that the hash of the `SourceId` for crates.io is a well-known
