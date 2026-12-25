@@ -1,4 +1,4 @@
-# What `silica/build.sh` builds Cargo with, beside `patches/`.
+# What `silica/build.sh` builds Cargo with, beside the workshop's crates.
 
 # Cargo's own lock file stays upstream's. The crates changed here come from
 # paths, which a lock file records.
