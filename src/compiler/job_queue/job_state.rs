@@ -55,6 +55,8 @@ pub struct JobState<'a, 'gctx> {
 
     warning_handling: WarningHandling,
 
+    at_once: u32,
+
     // Historical versions of Cargo made use of the `'a` argument here, so to
     // leave the door open to future refactorings keep it here.
     _marker: marker::PhantomData<&'a ()>,
@@ -68,6 +70,7 @@ impl<'a, 'gctx> JobState<'a, 'gctx> {
         rmeta_required: bool,
         lock_manager: Arc<LockManager>,
         warning_handling: WarningHandling,
+        at_once: u32,
     ) -> Self {
         Self {
             id,
@@ -76,8 +79,13 @@ impl<'a, 'gctx> JobState<'a, 'gctx> {
             rmeta_required: Cell::new(rmeta_required),
             lock_manager,
             warning_handling,
+            at_once,
             _marker: marker::PhantomData,
         }
+    }
+
+    pub fn at_once(&self) -> u32 {
+        self.at_once
     }
 
     pub fn running(&self, cmd: &ProcessBuilder) {

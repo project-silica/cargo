@@ -1002,6 +1002,12 @@ impl<'gctx> DrainState<'gctx> {
 
         debug!("start {}: {:?}", id, unit);
 
+        let beside = self.queue.remaining_beside(unit, &Artifact::All)
+            + self.pending_queue.len()
+            + self.active.len();
+        let at_once = u32::try_from(beside + 1).map_or(build_runner.bcx.jobs(), |all| {
+            all.min(build_runner.bcx.jobs())
+        });
         assert!(self.active.insert(id, unit.clone()).is_none());
 
         let messages = self.messages.clone();
@@ -1018,6 +1024,7 @@ impl<'gctx> DrainState<'gctx> {
                 rmeta_required,
                 lock_manager,
                 warning_handling,
+                at_once,
             );
             state.run_to_finish(job);
         };
