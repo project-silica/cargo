@@ -455,6 +455,7 @@ fn rustc(
             }
         }
 
+        rustc.at_once(state.at_once());
         state.running(&rustc);
         let timestamp = paths::set_invocation_time(&fingerprint_dir)?;
         if let Some(sbom) = sbom {

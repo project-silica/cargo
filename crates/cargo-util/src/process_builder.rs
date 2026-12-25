@@ -846,12 +846,11 @@ mod imp {
         let program = crate::paths::resolve_executable(Path::new(command.get_program()))
             .map_err(|e| io::Error::new(io::ErrorKind::NotFound, e))?;
         let share = crate::memory_for_processes() / u64::from(process.at_once);
-        let bits = share.checked_ilog2().ok_or(io::ErrorKind::OutOfMemory)?;
-        command.image(&image(&program, &process.dirs)?, bits as u8);
+        command.image(&image(&program, &process.dirs)?, share);
         let spawn = |command: &mut Command| {
             command.spawn().map_err(|e| match e.kind() {
                 io::ErrorKind::OutOfMemory => {
-                    let (share, free) = ((1 << bits) >> 20, crate::free_memory() >> 20);
+                    let (share, free) = (share >> 20, crate::free_memory() >> 20);
                     let what = format!("it is to have {share} MiB of memory, and {free} are free");
                     io::Error::new(e.kind(), what)
                 }

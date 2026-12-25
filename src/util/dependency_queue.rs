@@ -195,11 +195,47 @@ impl<N: Hash + Eq + Clone, E: Eq + Hash + Clone, V> DependencyQueue<N, E, V> {
         }
         result
     }
+
+    pub fn remaining_beside(&self, node: &N, last: &E) -> usize {
+        let after = self.reverse_dep_map.get(node).and_then(|map| map.get(last));
+        let mut next: Vec<&N> = after.into_iter().flatten().collect();
+        let mut waiting = HashSet::default();
+        while let Some(node) = next.pop() {
+            if waiting.insert(node) {
+                let after = self.reverse_dep_map.get(node);
+                next.extend(after.into_iter().flat_map(HashMap::values).flatten());
+            }
+        }
+        self.dep_map
+            .keys()
+            .filter(|node| !waiting.contains(node))
+            .count()
+    }
 }
 
 #[cfg(test)]
 mod test {
     use super::DependencyQueue;
+
+    #[test]
+    fn what_waits_for_all_of_a_node_is_never_beside_it() {
+        let mut q = DependencyQueue::new();
+        q.queue("lib", (), vec![], 1);
+        q.queue("other", (), vec![], 1);
+        q.queue("early", (), vec![("lib", "metadata")], 1);
+        q.queue("bin", (), vec![("lib", "all")], 1);
+        q.queue("test", (), vec![("bin", "metadata"), ("other", "all")], 1);
+        q.queue_finished();
+
+        assert_eq!(q.remaining_beside(&"lib", &"all"), 3);
+        assert_eq!(q.remaining_beside(&"other", &"all"), 4);
+        assert_eq!(q.dequeue().unwrap().0, "lib");
+        assert_eq!(q.remaining_beside(&"lib", &"all"), 2);
+        assert_eq!(q.dequeue().unwrap().0, "other");
+        q.finish(&"lib", &"metadata");
+        assert_eq!(q.dequeue().unwrap().0, "early");
+        assert_eq!(q.remaining_beside(&"lib", &"all"), 0);
+    }
 
     #[test]
     fn deep_first_equal_cost() {
