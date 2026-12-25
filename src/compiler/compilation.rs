@@ -377,8 +377,9 @@ impl<'gctx> Compilation<'gctx> {
     /// Gives `cmd` what everything run for `pkg` reads: the sources it
     /// belongs to, what is built already, and the tools. What it changes is
     /// for the caller to give. A test or program of the user's also starts
-    /// what was built and has a directory for temporary files.
-    fn grant_dirs(
+    /// what was built, has a directory for temporary files and may use the
+    /// network. Nothing else that a build starts may.
+    fn grant(
         &self,
         cmd: &mut ProcessBuilder,
         pkg: &Package,
@@ -402,6 +403,7 @@ impl<'gctx> Compilation<'gctx> {
         cmd.reads(sources);
         grant_tools(cmd, &self.rustc);
         if matches!(tool_kind, ToolKind::TargetProcess) {
+            cmd.network();
             for dir in &self.build_dirs {
                 cmd.runs(dir);
             }
@@ -520,7 +522,7 @@ impl<'gctx> Compilation<'gctx> {
         }
 
         cmd.cwd(pkg.root());
-        self.grant_dirs(&mut cmd, pkg, kind, tool_kind);
+        self.grant(&mut cmd, pkg, kind, tool_kind);
 
         apply_env_config(self.gctx, &mut cmd)?;
 

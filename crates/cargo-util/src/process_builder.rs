@@ -47,6 +47,8 @@ pub struct ProcessBuilder {
     stderr: Option<Stdio>,
     /// See [`ProcessBuilder::reads`].
     dirs: Vec<(PathBuf, DirAccess)>,
+    /// Whether the process may use the network. See [`ProcessBuilder::network`].
+    network: bool,
     /// See [`ProcessBuilder::at_once`].
     at_once: u32,
 }
@@ -107,6 +109,7 @@ impl ProcessBuilder {
             stdout: None,
             stderr: None,
             dirs: Vec::new(),
+            network: false,
             at_once: 1,
         }
     }
@@ -137,6 +140,13 @@ impl ProcessBuilder {
     /// files. See [`Self::reads`].
     pub fn writes<T: AsRef<Path>>(&mut self, path: T) -> &mut Self {
         self.dir(path.as_ref(), DirAccess::Write)
+    }
+
+    /// (chainable) Lets the process use the network as this one may. On
+    /// Silica one that has directories named has no network without it.
+    pub fn network(&mut self) -> &mut Self {
+        self.network = true;
+        self
     }
 
     fn dir(&mut self, path: &Path, access: DirAccess) -> &mut Self {
@@ -849,7 +859,10 @@ mod imp {
             })
         };
         if process.dirs.is_empty() {
-            return spawn(command.grant_all_dirs());
+            return spawn(command.grant_all_dirs().grant_network());
+        }
+        if process.network {
+            command.grant_network();
         }
         if let Some(dir) = process.first_written() {
             command.env("TMPDIR", std::path::absolute(dir)?);
