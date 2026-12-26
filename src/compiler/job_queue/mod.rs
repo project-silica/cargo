@@ -589,7 +589,14 @@ impl<'gctx> DrainState<'gctx> {
         // remove items from its end to schedule the highest priority items
         // sooner.
         while self.has_extra_tokens() && !self.pending_queue.is_empty() {
-            let (unit, job, _) = self.pending_queue.pop().unwrap();
+            let (unit, job, priority) = self.pending_queue.pop().unwrap();
+            if cfg!(target_os = "silica")
+                && job.freshness().is_dirty()
+                && self.is_last_beside_others(&unit)
+            {
+                self.pending_queue.push((unit, job, priority));
+                break;
+            }
             *self.counts.get_mut(&unit.pkg.package_id()).unwrap() -= 1;
             // Print out some nice progress information.
             // NOTE: An error here will drop the job without starting it.
@@ -605,6 +612,14 @@ impl<'gctx> DrainState<'gctx> {
         }
 
         Ok(())
+    }
+
+    fn is_last_beside_others(&self, unit: &Unit) -> bool {
+        !self.active.is_empty() && self.may_start_beside(unit) == 0
+    }
+
+    fn may_start_beside(&self, unit: &Unit) -> usize {
+        self.queue.remaining_beside(unit, &Artifact::All) + self.pending_queue.len()
     }
 
     fn has_extra_tokens(&self) -> bool {
@@ -1002,9 +1017,7 @@ impl<'gctx> DrainState<'gctx> {
 
         debug!("start {}: {:?}", id, unit);
 
-        let beside = self.queue.remaining_beside(unit, &Artifact::All)
-            + self.pending_queue.len()
-            + self.active.len();
+        let beside = self.may_start_beside(unit) + self.active.len();
         let at_once = u32::try_from(beside + 1).map_or(build_runner.bcx.jobs(), |all| {
             all.min(build_runner.bcx.jobs())
         });

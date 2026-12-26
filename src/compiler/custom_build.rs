@@ -329,6 +329,23 @@ fn emit_build_output(
 /// * Create the output dir (`OUT_DIR`) for the build script output.
 /// * Determine if the build script needs a re-run.
 /// * Run the build script and store its output.
+#[cfg(not(target_os = "silica"))]
+fn script_jobs(jobs: u32) -> u32 {
+    jobs
+}
+
+#[cfg(target_os = "silica")]
+fn script_jobs(jobs: u32) -> u32 {
+    let share = cargo_util::memory_for_processes() / u64::from(jobs.max(1));
+    jobs.min(halves_with_room_for_a_compiler(share))
+}
+
+#[cfg(any(test, target_os = "silica"))]
+fn halves_with_room_for_a_compiler(memory: u64) -> u32 {
+    const COMPILER: u64 = 256 << 20;
+    (memory / COMPILER).max(2).ilog2()
+}
+
 fn build_work(build_runner: &mut BuildRunner<'_, '_>, unit: &Unit) -> CargoResult<Job> {
     assert!(unit.mode.is_run_custom_build());
     let bcx = &build_runner.bcx;
@@ -372,7 +389,7 @@ fn build_work(build_runner: &mut BuildRunner<'_, '_>, unit: &Unit) -> CargoResul
         .env("OUT_DIR", &script_out_dir)
         .env("CARGO_MANIFEST_DIR", unit.pkg.root())
         .env("CARGO_MANIFEST_PATH", unit.pkg.manifest_path())
-        .env("NUM_JOBS", &bcx.jobs().to_string())
+        .env("NUM_JOBS", &script_jobs(bcx.jobs()).to_string())
         .env("TARGET", bcx.target_data.short_name(&unit.kind))
         .env("DEBUG", debug.to_string())
         .env("OPT_LEVEL", &unit.profile.opt_level)
@@ -1473,6 +1490,39 @@ impl BuildScriptRunFiles {
             stdout,
             stderr,
             root_output,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::halves_with_room_for_a_compiler;
+
+    #[test]
+    fn every_compiler_a_script_starts_has_room_when_each_takes_half_of_what_is_left() {
+        const MIB: u64 = 1 << 20;
+        for (memory, jobs) in [
+            (0, 1),
+            (300, 1),
+            (1023, 1),
+            (1100, 2),
+            (1450, 2),
+            (2150, 3),
+            (4400, 4),
+        ] {
+            assert_eq!(
+                halves_with_room_for_a_compiler(memory * MIB),
+                jobs,
+                "{memory} MiB"
+            );
+        }
+        for memory in (1024..64 << 10).step_by(100) {
+            let mut left = memory * MIB;
+            for _ in 0..halves_with_room_for_a_compiler(left) {
+                let taken = 1 << (left / 2).ilog2();
+                assert!(taken >= 256 * MIB, "{memory} MiB");
+                left -= taken;
+            }
         }
     }
 }
