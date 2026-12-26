@@ -61,7 +61,7 @@ fn prepare() -> Image {
 fn cargo(image: &Image, args: &[&str]) -> Output {
     println!("$ cargo {}", args.join(" "));
     let mut child = Command::new("/work/tools/bin/cargo")
-        .image(image, 28)
+        .image(image, 256 << 20)
         .args(args)
         .env_clear()
         .env("PATH", "/work/tools/bin")
