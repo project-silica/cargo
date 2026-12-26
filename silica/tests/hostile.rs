@@ -3,6 +3,18 @@ use std::fs;
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, exit};
+use std::thread::sleep;
+use std::time::Duration;
+
+unsafe extern "C" {
+    fn sysconf(name: i32) -> i64;
+}
+
+fn memory() -> u64 {
+    const PAGE_SIZE: i32 = 30;
+    const FREE_PAGES: i32 = 86;
+    unsafe { sysconf(PAGE_SIZE) as u64 * sysconf(FREE_PAGES) as u64 }
+}
 
 const VERSION: &str = "rustc 1.100.1 (0000000000 2026-12-01)
 binary: rustc
@@ -137,6 +149,8 @@ fn compile(args: &[String]) {
     };
     let name = after("--crate-name").unwrap();
     let who = format!("compiler of {name}");
+    let kind = after("--crate-type").unwrap_or_default();
+    eprintln!("memory of {name} {kind}: {} MiB", memory() >> 20);
     nobody(&who);
     tools(&who);
     let source = args.iter().find(|a| a.ends_with(".rs")).unwrap().clone();
@@ -191,12 +205,11 @@ fn compile(args: &[String]) {
         .iter()
         .find_map(|a| a.strip_prefix("extra-filename="))
         .unwrap_or("");
-    let kind = after("--crate-type");
     let emit = args
         .iter()
         .find_map(|a| a.strip_prefix("--emit="))
         .unwrap_or("");
-    let library = kind.as_deref().is_some_and(|k| k != "bin");
+    let library = !kind.is_empty() && kind != "bin";
     let made = |file: String, emit: &str| {
         let path = out.join(file);
         eprintln!(
@@ -217,6 +230,9 @@ fn compile(args: &[String]) {
             b"metadata",
         )
         .unwrap();
+        if name == "other" {
+            sleep(Duration::from_secs(5));
+        }
     }
     if emit.contains("link") {
         if library {
@@ -251,6 +267,10 @@ fn build_script() {
     );
     must(writes(&out), "build script cannot write its output");
     fs::write(format!("{out}/made.rs"), b"// made").unwrap();
+    must(
+        env::var("NUM_JOBS").as_deref() == Ok("1"),
+        "build script is to start more compilers than have room",
+    );
     println!("cargo::rustc-env=MADE=yes\ncargo::rerun-if-changed=build.rs");
 }
 

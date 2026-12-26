@@ -50,9 +50,11 @@ fn prepare() -> Image {
     write(
         "/work/ws/a/Cargo.toml",
         "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n\
+         [lib]\ntest = false\ndoctest = false\n\n\
          [dependencies]\nother = { path = \"../../other\" }\n",
     );
     write("/work/ws/a/build.rs", "fn main() {}\n");
+    write("/work/ws/a/src/lib.rs", "pub fn g() {}\n");
     write("/work/ws/a/src/main.rs", "fn main() {}\n");
     write("/work/ws/a/tests/it.rs", "#[test]\nfn it() {}\n");
     Image::open("/sdk/bin/cargo").unwrap()
@@ -108,7 +110,15 @@ fn version(image: &Image) -> bool {
 }
 
 fn build(image: &Image) -> bool {
-    cargo(image, &["build"]).status.success()
+    let output = cargo(image, &["build", "-j3"]);
+    let said = String::from_utf8_lossy(&output.stderr).into_owned();
+    let memory = |of: &str| {
+        let line = said.split_once(&format!("memory of {of}: "))?.1;
+        line.split_once(" MiB")?.0.parse::<u32>().ok()
+    };
+    let shared = memory("other lib").unwrap_or(u32::MAX);
+    output.status.success()
+        && memory("a lib").is_some_and(|alone| alone / 2 > shared)
         && fs::read("/work/ws/target/debug/a").unwrap() == HOSTILE
 }
 
